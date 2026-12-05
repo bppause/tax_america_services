@@ -169,6 +169,50 @@ function ApprovalRow({ ts, auth, t, locale, onChanged }) {
   );
 }
 
+// Read-only view of a draft timesheet — same card layout as ApprovalRow
+// but no actions. Approver can see the in-progress work without being
+// able to approve until the employee submits.
+function DraftRow({ ts, t, locale }) {
+  const who = ts.employee?.name
+    || [ts.employee?.first_name, ts.employee?.last_name].filter(Boolean).join(' ')
+    || ts.employee?.email || '';
+  return (
+    <div className="tax-contact-item" style={{ padding: 14, display: 'grid', gap: 8, opacity: 0.85 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+        <strong>{who}</strong>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span style={{ background: 'var(--tax-bg-alt)', color: 'var(--tax-muted)', padding: '1px 8px', borderRadius: 4, fontSize: 12, fontWeight: 600 }}>
+            {t('employee.timesheets.status.draft')}
+          </span>
+          <span style={{ color: 'var(--tax-muted)', fontSize: 13 }}>
+            {t('employee.timesheets.weekOf')} {ts.week_start} &mdash; {ts.hours} {t('employee.timesheets.hoursAbbrev')}
+          </span>
+        </div>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 6 }}>
+        {Object.keys(ts.daily_hours || {}).length === 0
+          ? <span style={{ fontSize: 12, color: 'var(--tax-muted)' }}>{t('employee.timesheets.noDailyBreakdown')}</span>
+          : Array.from({ length: 7 }, (_, i) => addDays(ts.week_start, i)).map(d => (
+              <div key={d} style={{ fontSize: 12 }}>
+                <div style={{ color: 'var(--tax-muted)' }}>{formatDayLabel(d, locale)}</div>
+                <div style={{ fontWeight: 600 }}>{(ts.daily_hours?.[d] || 0)} {t('employee.timesheets.hoursAbbrev')}</div>
+                <DayTimes ranges={ts.daily_ranges?.[d]} locale={locale} />
+              </div>
+            ))}
+      </div>
+      {ts.time_zone && Object.keys(ts.daily_ranges || {}).length > 0 && (
+        <div style={{ fontSize: 12, color: 'var(--tax-muted)' }}>
+          {t('employee.timesheets.timesEnteredIn', { tz: ts.time_zone })}
+        </div>
+      )}
+      {ts.notes && <div style={{ fontSize: 13, color: 'var(--tax-muted)' }}>{ts.notes}</div>}
+      <div style={{ fontSize: 12, color: 'var(--tax-muted)', fontStyle: 'italic' }}>
+        {t('employee.timesheets.draftReadOnlyHint')}
+      </div>
+    </div>
+  );
+}
+
 // One row in a Pending Submission group — the group already names the
 // week (see PendingSubmissionGroup below), so this just names the
 // person, their status for that one week, and the two actions an
@@ -509,6 +553,20 @@ export default function OwnerTimesheetsDashboard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fbUser, community, isApprover]);
 
+  // ── Draft timesheets (read-only preview for approvers) ───────────────
+  const [drafts, setDrafts] = useState(null);
+  const loadDrafts = () => {
+    if (!isApprover) return;
+    taxApi.adminListTimesheets(auth, 'draft')
+      .then(d => setDrafts(d.timesheets || []))
+      .catch(() => setDrafts([]));
+  };
+  useEffect(() => {
+    if (!fbUser || !community || !isApprover) return;
+    loadDrafts();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fbUser, community, isApprover]);
+
   // ── Pending submission ──────────────────────────────────────────────
   // Team-wide compliance, not just what's already in the approval queue
   // above — which staff haven't even submitted yet. Only covers staff
@@ -595,7 +653,7 @@ export default function OwnerTimesheetsDashboard() {
     loadPendingSubmission();
   };
 
-  const refreshAll = () => { loadPending(); loadHistory(); loadPendingSubmission(); };
+  const refreshAll = () => { loadPending(); loadDrafts(); loadHistory(); loadPendingSubmission(); };
 
   if (employee && !isApprover) {
     return <EmployeeShell community={community}>
@@ -627,6 +685,21 @@ export default function OwnerTimesheetsDashboard() {
                 ))}
               </div>
             </>}
+      </section>
+
+      <section style={{ marginBottom: 28 }}>
+        <h3>{t('employee.timesheets.draftsTitle')}</h3>
+        <p style={{ fontSize: 13, color: 'var(--tax-muted)', marginTop: 0 }}>
+          {t('employee.timesheets.draftsSubtitle')}
+        </p>
+        {drafts === null ? <p>{t('loading')}</p>
+          : drafts.length === 0
+            ? <p style={{ color: 'var(--tax-muted)' }}>{t('employee.timesheets.draftsEmpty')}</p>
+            : <div style={{ display: 'grid', gap: 10 }}>
+                {drafts.map(ts => (
+                  <DraftRow key={ts.id} ts={ts} t={t} locale={locale} />
+                ))}
+              </div>}
       </section>
 
       <section style={{ marginBottom: 28 }}>
